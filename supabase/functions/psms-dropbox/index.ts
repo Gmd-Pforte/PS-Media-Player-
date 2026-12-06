@@ -24,12 +24,17 @@ const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"au
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}});
 class Fail extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
 const enabled=()=>Deno.env.get("PSMS_DROPBOX_ENABLED")==="true";
-const credentials=()=>["DROPBOX_APP_KEY","DROPBOX_APP_SECRET","DROPBOX_REFRESH_TOKEN"].every(k=>!!Deno.env.get(k));
+async function storedRefresh(){
+ const r=await fetch(API+"/rest/v1/rpc/psms_dropbox_vault_get",{method:"POST",headers:{apikey:SERVICE,Authorization:"Bearer "+SERVICE,"Content-Type":"application/json"},body:"{}"});
+ if(!r.ok)throw new Fail("Geschützter Dropbox-Speicher nicht erreichbar.",503);
+ const value=await r.json();return typeof value==="string"&&value.length>20?value:null;
+}
+async function credentials(){return !!Deno.env.get("DROPBOX_APP_KEY")&&!!Deno.env.get("DROPBOX_APP_SECRET")&&!!(await storedRefresh());}
 let cachedToken="",expiresAt=0;
 async function token(){
  if(cachedToken&&Date.now()<expiresAt-60000)return cachedToken;
- if(!credentials())throw new Fail("Dropbox ist noch nicht verbunden.",503);
- const form=new URLSearchParams({grant_type:"refresh_token",refresh_token:Deno.env.get("DROPBOX_REFRESH_TOKEN")!,client_id:Deno.env.get("DROPBOX_APP_KEY")!,client_secret:Deno.env.get("DROPBOX_APP_SECRET")!});
+ const refresh=await storedRefresh();if(!refresh||!Deno.env.get("DROPBOX_APP_KEY")||!Deno.env.get("DROPBOX_APP_SECRET"))throw new Fail("Dropbox ist noch nicht verbunden.",503);
+ const form=new URLSearchParams({grant_type:"refresh_token",refresh_token:refresh,client_id:Deno.env.get("DROPBOX_APP_KEY")!,client_secret:Deno.env.get("DROPBOX_APP_SECRET")!});
  const r=await fetch("https://api.dropboxapi.com/oauth2/token",{method:"POST",body:form});
  if(!r.ok)throw new Fail("Dropbox-Verbindung fehlgeschlagen.",502);
  const d=await r.json();cachedToken=d.access_token;expiresAt=Date.now()+Number(d.expires_in||3600)*1000;return cachedToken;
@@ -155,8 +160,8 @@ Deno.serve(async(req:Request)=>{
   }
   const body=await req.json();
   if(body.action==="status"){
-   if(enabled()&&!credentials())throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
-   return json({enabled:enabled(),configured:credentials()});
+   const configured=await credentials();if(enabled()&&!configured)throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
+   return json({enabled:enabled(),configured});
   }
   if(body.action==="ensure_folder"){
    if(!enabled())return json({enabled:false});

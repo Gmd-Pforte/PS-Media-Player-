@@ -1,4 +1,4 @@
-// PS STREAM Dropbox pilot. Keep PSMS_DROPBOX_ENABLED=false until acceptance tests pass.
+// PS STREAM Dropbox storage: enabled for all active artists. Emergency stop: PSMS_DROPBOX_PILOT_DISABLED=true.
 // All Dropbox credentials are server-side. This function never returns OAuth tokens.
 const ROOT="/PS STREAM";
 const ROOT_ID="id:m27tq65f9qsAAAAAAAAVdg";
@@ -23,9 +23,8 @@ const EXISTING:Record<string,string>={
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store"};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}});
 class Fail extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
-// Pilot is explicitly limited to the owner's existing artist account.
-const PILOT_ID="0b507e37-3470-442d-908e-aa7c8c510cd6";
-const enabled=(id:string)=>id===PILOT_ID&&Deno.env.get("PSMS_DROPBOX_PILOT_DISABLED")!=="true";
+// Upload and folder operations additionally verify the authenticated artist profile.
+const enabled=(id:string)=>UUID.test(id)&&Deno.env.get("PSMS_DROPBOX_PILOT_DISABLED")!=="true";
 async function storedRefresh(){
  const r=await fetch(API+"/rest/v1/rpc/psms_dropbox_vault_get",{method:"POST",headers:{apikey:SERVICE,Authorization:"Bearer "+SERVICE,"Content-Type":"application/json"},body:"{}"});
  if(!r.ok)throw new Fail("Geschützter Dropbox-Speicher nicht erreichbar.",503);
@@ -170,8 +169,11 @@ Deno.serve(async(req:Request)=>{
   }
   const body=await req.json();
   if(body.action==="status"){
-   const configured=enabled(user.id)?await credentials():false;if(enabled(user.id)&&!configured)throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
-   return json({enabled:enabled(user.id),configured});
+   const a=await artist(user.id);
+   if(!a||a.suspended)throw new Fail("Aktives Künstlerprofil erforderlich.",403);
+   const active=enabled(user.id),configured=active?await credentials():false;
+   if(active&&!configured)throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
+   return json({enabled:active,configured});
   }
   if(body.action==="ensure_folder"){
    if(!enabled(user.id))return json({enabled:false});

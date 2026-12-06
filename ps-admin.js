@@ -178,3 +178,17 @@ $('storage-reload').onclick=()=>loadStorageArtists();
 $('storage-all').onclick=()=>transferStorage(storageSongs.filter(s=>s.eligible));
 $('storage-stop').onclick=()=>{storageStop=true;storageControls();storageInfo('Stoppe nach dem aktuellen Song …');};
 window.addEventListener('beforeunload',e=>{if(storageBusy){e.preventDefault();e.returnValue='';}});
+
+async function cdnDiagnostic(action){
+ const out=$('cdn-result'),btn=$('cdn-check'),test=$('cdn-test');
+ btn.disabled=test.disabled=true;out.textContent='Gcore wird geprüft …';
+ try{
+  await ensureSession();if(!session?.access_token)throw Error('Bitte anmelden');
+  const r=await fetch(API+'/functions/v1/psms-cdn-diagnostic',{method:'POST',headers:authHeads(),body:JSON.stringify({action,dropbox_url:action==='test'?$('cdn-test-url').value.trim():undefined})});
+  const data=await r.json();
+  if(!r.ok)throw Error(data.error||'HTTP '+r.status);
+  out.textContent=JSON.stringify(data,null,2);
+ }catch(e){out.textContent=e.message}finally{btn.disabled=test.disabled=false;}
+}
+$('cdn-check').onclick=()=>cdnDiagnostic('status');
+$('cdn-test').onclick=()=>cdnDiagnostic('test');

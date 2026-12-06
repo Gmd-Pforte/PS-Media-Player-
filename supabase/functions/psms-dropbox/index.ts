@@ -23,7 +23,9 @@ const EXISTING:Record<string,string>={
 const CORS={"Access-Control-Allow-Origin":"*","Access-Control-Allow-Headers":"authorization, apikey, content-type, x-client-info","Access-Control-Allow-Methods":"POST, OPTIONS","Cache-Control":"no-store"};
 const json=(data:unknown,status=200)=>new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}});
 class Fail extends Error{status:number;constructor(message:string,status=400){super(message);this.status=status;}}
-const enabled=()=>Deno.env.get("PSMS_DROPBOX_ENABLED")==="true";
+// Pilot is explicitly limited to the owner's existing artist account.
+const PILOT_ID="0b507e37-3470-442d-908e-aa7c8c510cd6";
+const enabled=(id:string)=>id===PILOT_ID&&Deno.env.get("PSMS_DROPBOX_PILOT_DISABLED")!=="true";
 async function storedRefresh(){
  const r=await fetch(API+"/rest/v1/rpc/psms_dropbox_vault_get",{method:"POST",headers:{apikey:SERVICE,Authorization:"Bearer "+SERVICE,"Content-Type":"application/json"},body:"{}"});
  if(!r.ok)throw new Fail("Geschützter Dropbox-Speicher nicht erreichbar.",503);
@@ -123,7 +125,7 @@ Deno.serve(async(req:Request)=>{
   const userToken=auth.slice(7);
   const multipart=(req.headers.get("content-type")||"").startsWith("multipart/form-data");
   if(multipart){
-   if(!enabled())throw new Fail("Dropbox-Uploads sind noch deaktiviert.",409);
+   if(!enabled(user.id))throw new Fail("Dropbox-Uploads sind noch deaktiviert.",409);
    const length=Number(req.headers.get("content-length")||0);
    if(length>MAX+65536)throw new Fail("MP3 maximal 25 MB.",413);
    const a=await artist(user.id);
@@ -135,7 +137,7 @@ Deno.serve(async(req:Request)=>{
    if(!((first[0]===73&&first[1]===68&&first[2]===51)||(first[0]===255&&(first[1]&224)===224)))throw new Fail("Datei ist keine erkennbare MP3.",400);
    let meta:any;try{meta=JSON.parse(String(form.get("metadata")||""));}catch{throw new Fail("Songdaten fehlen.");}
    const title=String(meta.title||"").trim(),album=meta.album_title?String(meta.album_title).trim():null;
-   if(!title||title.length>120||album&&album.length>120)throw new Fail("Ungültiger Song- oder Albumtitel.");
+   if(!title||title.length>150||album&&album.length>150)throw new Fail("Ungültiger Song- oder Albumtitel.");
    const cover=meta.cover_url||null;
    if(cover&&(typeof cover!=="string"||!cover.startsWith(API+"/storage/v1/object/public/ps-music-images/"+user.id+"/")))throw new Fail("Ungültiges Cover.");
    const row:any={owner_id:user.id,title,album_title:album,cover_url:cover};
@@ -153,6 +155,14 @@ Deno.serve(async(req:Request)=>{
    }
    row.audio_url=marker(saved.id);
    try{
+    // Do not publish a file unless a read-only direct media link can be created.
+    const raw=await audioLink(t,saved.id);
+    const probe=await fetch(raw,{headers:{Range:"bytes=0-31"},redirect:"follow"});
+    const mime=(probe.headers.get("content-type")||"").toLowerCase();
+    await probe.body?.cancel().catch(()=>{});
+    if(!probe.ok||!(/audio\/|application\/octet-stream/.test(mime)))throw new Fail("Dropbox liefert noch keinen verwendbaren MP3-Link.",502);
+   }catch(e){await dbx(t,"files/delete_v2",{path:saved.id}).catch(()=>{});throw e;}
+   try{
     // Use the artist JWT: existing RLS and track/release-code triggers remain effective.
     const created=await rest("psms_artist_songs",{method:"POST",headers:{Prefer:"return=representation"},body:JSON.stringify(row)},userToken);
     return json({created,provider:"dropbox"});
@@ -160,13 +170,32 @@ Deno.serve(async(req:Request)=>{
   }
   const body=await req.json();
   if(body.action==="status"){
-   const configured=await credentials();if(enabled()&&!configured)throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
-   return json({enabled:enabled(),configured});
+   const configured=enabled(user.id)?await credentials():false;if(enabled(user.id)&&!configured)throw new Fail("Dropbox-Uploads wurden aktiviert, aber die Zugangsdaten fehlen.",503);
+   return json({enabled:enabled(user.id),configured});
   }
   if(body.action==="ensure_folder"){
-   if(!enabled())return json({enabled:false});
+   if(!enabled(user.id))return json({enabled:false});
    const a=await artist(user.id);if(!a||a.suspended)throw new Fail("Aktives Künstlerprofil erforderlich.",403);
    await folder(await token(),user.id,a.artist_name,true);return json({ok:true});
+  }
+  if(body.action==="delete_song"){
+   if(!UUID.test(String(body.song_id||"")))throw new Fail("Ungültige Song-ID.");
+   const a=await artist(user.id);
+   if(!a||a.suspended)throw new Fail("Aktives Künstlerprofil erforderlich.",403);
+   const rows=await rest("psms_artist_songs?select=id,owner_id,audio_url&id=eq."+encodeURIComponent(body.song_id),{},userToken);
+   const song=rows?.[0];
+   if(!song||song.owner_id!==user.id)throw new Fail("Song nicht verfügbar.",404);
+   const id=parseMarker(song.audio_url),t=await token(),f=await folder(t,user.id,a.artist_name,false);
+   const m=await dbx(t,"files/get_metadata",{path:id});
+   if(!m.ok||m.data[".tag"]!=="file"||m.data.id!==id||m.data.path_lower!==f.path_lower+"/"+String(m.data.name).toLowerCase())throw new Fail("Datei konnte nicht sicher zugeordnet werden.",409);
+   const removed=await rest("psms_artist_songs?id=eq."+encodeURIComponent(song.id)+"&owner_id=eq."+encodeURIComponent(user.id),{method:"DELETE",headers:{Prefer:"return=representation"}},userToken);
+   if(!Array.isArray(removed)||removed.length!==1)throw new Fail("Song konnte nicht entfernt werden.",409);
+   try{
+    const remaining=await rest("psms_artist_songs?select=id&audio_url=eq."+encodeURIComponent(marker(id))+"&limit=1");
+    if(remaining?.length)return json({ok:true,file_removed:false,notice:"Datei wird noch von einem anderen Eintrag verwendet."});
+    const result=await dbx(t,"files/delete_v2",{path:id});
+    return json({ok:true,file_removed:result.ok,notice:result.ok?null:"Song entfernt; Dropbox-Datei muss separat geprüft werden."});
+   }catch{return json({ok:true,file_removed:false,notice:"Song entfernt; Dropbox-Datei muss separat geprüft werden."});}
   }
   if(body.action==="resolve"){
    const id=parseMarker(body.audio_url);

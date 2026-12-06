@@ -8,6 +8,7 @@ async function verifyEmailCode(email,token){const r=await fetch(API+"/auth/v1/ve
 
 /* PS STREAM storage adapter – Dropbox feature flag lives on the server. */
 const PSMS_DROPBOX_ENDPOINT=API+'/functions/v1/psms-dropbox';
+const PSMS_DROPBOX_PILOT_ID='0b507e37-3470-442d-908e-aa7c8c510cd6';
 function psmsIsDropboxAudio(raw){return typeof raw==='string'&&raw.startsWith(PSMS_DROPBOX_ENDPOINT+'?file=');}
 async function psmsDropboxCall(token,payload){
  if(!token)throw Error('Bitte anmelden.');
@@ -17,7 +18,8 @@ async function psmsDropboxCall(token,payload){
  if(!response.ok)throw Error(data.error||'Dropbox-Verbindung fehlgeschlagen.');
  return data;
 }
-async function psmsDropboxEnsureFolder(token){
+async function psmsDropboxEnsureFolder(token,ownerId){
+ if(ownerId!==PSMS_DROPBOX_PILOT_ID)return;
  const state=await psmsDropboxCall(token,{action:'status'});
  if(state.enabled)await psmsDropboxCall(token,{action:'ensure_folder'});
 }
@@ -30,7 +32,7 @@ async function psmsDropboxResolve(raw,token){
 }
 async function psmsPublishAudio(file,row,token){
  if(!(file instanceof File)||!file.size||file.size>25*1024*1024||!/\.mp3$/i.test(file.name))throw Error('Bitte eine MP3 bis 25 MB wählen.');
- const state=await psmsDropboxCall(token,{action:'status'});
+ const state=row.owner_id===PSMS_DROPBOX_PILOT_ID?await psmsDropboxCall(token,{action:'status'}):{enabled:false};
  if(state.enabled){
   const form=new FormData();
   form.append('file',file,file.name);
@@ -46,4 +48,9 @@ async function psmsPublishAudio(file,row,token){
  const r=await fetch(API+'/rest/v1/psms_artist_songs',{method:'POST',headers:{...heads,'Content-Type':'application/json',Prefer:'return=representation'},body:JSON.stringify({...row,audio_url:API+'/storage/v1/object/public/ps-music-audio/'+path})});
  if(!r.ok)throw Error('Song konnte nicht veröffentlicht werden: '+(await r.text()).slice(0,140));
  return r.json();
+}
+
+async function psmsDeleteArtistSong(song,token){
+ if(psmsIsDropboxAudio(song.audio_url))return psmsDropboxCall(token,{action:'delete_song',song_id:song.id});
+ await deleteRow('psms_artist_songs',song.id);return {ok:true};
 }

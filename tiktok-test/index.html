@@ -40,7 +40,10 @@
   .art .artTitle{font-weight:800;font-size:20px;text-align:center;padding:0 18px;text-shadow:0 2px 12px #0009}
   .art .artBrand{font-size:11px;letter-spacing:3px;opacity:.8}
   .art img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-  .cover.hiddenMode .art{display:flex}
+  /* Nur Ton: Cover-Fläche komplett weg, nur der Player bleibt */
+  .cover.hiddenMode{aspect-ratio:auto;height:0;overflow:visible;background:transparent;border-radius:0}
+  .cover.hiddenMode .art,.cover.hiddenMode .thumb,.cover.hiddenMode .placeholder{display:none}
+  .cover.hiddenMode + .meta{margin-top:0}
   .cover.hiddenMode .via{display:none}
   .via{position:absolute;right:8px;bottom:8px;font-size:10px;background:#000a;padding:3px 7px;border-radius:99px;z-index:3}
 

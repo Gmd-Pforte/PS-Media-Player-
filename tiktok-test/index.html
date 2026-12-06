@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>PS MUSIC STREAM – TikTok-Player Test</title>
+<style>
+  :root{
+    --bg:#0d0b14; --card:#17131f; --card2:#211a2c; --text:#f3eefb; --muted:#9d93ad;
+    --accent:#ff3d7f; --accent2:#7b5cff; --ok:#33d17a; --warn:#ffb020;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:
+    radial-gradient(1200px 600px at 10% -10%,#3a1840 0%,transparent 60%),
+    radial-gradient(900px 500px at 110% 10%,#1d1a52 0%,transparent 55%),var(--bg);
+    color:var(--text);min-height:100vh}
+  .wrap{max-width:460px;margin:0 auto;padding:18px 16px 40px}
+  header{display:flex;align-items:center;justify-content:space-between;margin-bottom:14px}
+  .logo{font-weight:800;letter-spacing:.5px;font-size:18px}
+  .logo span{background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent}
+  .badge{font-size:11px;color:var(--muted);border:1px solid #2f2740;padding:4px 8px;border-radius:99px}
+
+  .mode{display:flex;background:var(--card);border-radius:12px;padding:4px;margin-bottom:14px}
+  .mode button{flex:1;border:0;background:transparent;color:var(--muted);padding:9px;border-radius:9px;font-weight:600;font-size:13px}
+  .mode button.on{background:var(--card2);color:var(--text)}
+
+  .player{background:linear-gradient(180deg,var(--card2),var(--card));border-radius:22px;padding:16px;box-shadow:0 20px 50px #0008}
+  .cover{position:relative;width:100%;aspect-ratio:1/1;border-radius:16px;overflow:hidden;background:#000;display:flex;align-items:center;justify-content:center}
+  .cover img.thumb{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;filter:saturate(1.1)}
+  .cover .placeholder{color:var(--muted);font-size:13px;text-align:center;padding:20px;z-index:1}
+  /* TikTok braucht min. 325x578 – wir rendern in Originalgröße und skalieren */
+  .frameBox{position:absolute;left:50%;top:50%;width:325px;height:578px;transform-origin:center center}
+  .frameBox iframe{width:325px;height:578px;border:0;display:block}
+  .cover.hiddenMode .frameBox{position:fixed;left:-9999px;top:0;opacity:.01;pointer-events:none}
+  .via{position:absolute;right:8px;bottom:8px;font-size:10px;background:#000a;padding:3px 7px;border-radius:99px;z-index:3}
+
+  .meta{margin:14px 2px 6px}
+  .title{font-size:19px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .artist{color:var(--muted);font-size:14px;margin-top:2px}
+
+  .bar{height:6px;background:#2c2438;border-radius:99px;margin:14px 0 6px;cursor:pointer;position:relative}
+  .bar .fill{height:100%;width:0;border-radius:99px;background:linear-gradient(90deg,var(--accent),var(--accent2))}
+  .times{display:flex;justify-content:space-between;font-size:12px;color:var(--muted)}
+
+  .controls{display:flex;align-items:center;justify-content:center;gap:22px;margin-top:10px}
+  .controls button{border:0;background:transparent;color:var(--text);font-size:26px;width:48px;height:48px;border-radius:50%}
+  .controls .play{width:66px;height:66px;font-size:28px;background:linear-gradient(135deg,var(--accent),var(--accent2));box-shadow:0 8px 24px #ff3d7f55}
+  .status{text-align:center;font-size:12px;color:var(--muted);margin-top:10px;min-height:16px}
+
+  h3{font-size:14px;color:var(--muted);font-weight:600;margin:22px 4px 8px;text-transform:uppercase;letter-spacing:1px}
+  .list{background:var(--card);border-radius:16px;overflow:hidden}
+  .item{display:flex;align-items:center;gap:12px;padding:12px 14px;border-bottom:1px solid #241d30;cursor:pointer}
+  .item:last-child{border-bottom:0}
+  .item.active{background:var(--card2)}
+  .item .num{width:20px;color:var(--muted);font-size:13px;text-align:center}
+  .item.active .num{color:var(--accent)}
+  .item .t{flex:1;min-width:0}
+  .item .t b{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .item .t small{color:var(--muted);font-size:12px}
+  .item .x{border:0;background:transparent;color:var(--muted);font-size:16px}
+
+  .add{background:var(--card);border-radius:16px;padding:14px;display:grid;gap:8px}
+  .add input{width:100%;background:#0f0c16;border:1px solid #2f2740;color:var(--text);padding:11px 12px;border-radius:10px;font-size:14px}
+  .add button{border:0;background:var(--card2);color:var(--text);padding:11px;border-radius:10px;font-weight:600}
+  .hint{font-size:12px;color:var(--muted);line-height:1.45}
+
+  details{margin-top:18px;background:var(--card);border-radius:14px;padding:10px 14px}
+  summary{cursor:pointer;color:var(--muted);font-size:13px}
+  #log{font:11px/1.45 ui-monospace,Menlo,monospace;color:#c9bfe0;max-height:220px;overflow:auto;white-space:pre-wrap;margin-top:8px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><span>PS MUSIC STREAM</span></div>
+    <div class="badge">TikTok-Test</div>
+  </header>
+
+  <div class="mode">
+    <button id="mVisible" class="on">Cover sichtbar</button>
+    <button id="mHidden">Versteckt (nur Ton)</button>
+  </div>
+
+  <div class="player">
+    <div class="cover" id="cover">
+      <img class="thumb" id="thumb" alt="" hidden>
+      <div class="placeholder" id="placeholder">Song wird geladen…</div>
+      <div class="frameBox" id="frameBox"></div>
+      <div class="via">via TikTok</div>
+    </div>
+
+    <div class="meta">
+      <div class="title" id="title">–</div>
+      <div class="artist" id="artist">PS AI MUSIC</div>
+    </div>
+
+    <div class="bar" id="bar"><div class="fill" id="fill"></div></div>
+    <div class="times"><span id="cur">0:00</span><span id="dur">0:00</span></div>
+
+    <div class="controls">
+      <button id="prev" aria-label="Zurück">⏮</button>
+      <button id="play" class="play" aria-label="Play">▶</button>
+      <button id="next" aria-label="Weiter">⏭</button>
+    </div>
+    <div class="status" id="status"></div>
+  </div>
+
+  <h3>Playlist</h3>
+  <div class="list" id="list"></div>
+
+  <h3>Song hinzufügen</h3>
+  <div class="add">
+    <input id="inUrl" placeholder="TikTok-Link (am besten die volle Adresse)">
+    <input id="inTitle" placeholder="Songtitel (optional)">
+    <button id="addBtn">+ Zur Playlist</button>
+    <div class="hint">Tipp: Kurzlinks (vm.tiktok.com/…) kann die Seite manchmal nicht auflösen.
+      Dann den Link im Browser öffnen und die lange Adresse kopieren, z.&nbsp;B.
+      <i>tiktok.com/@name/video/1234567890</i> – oder nur die lange Zahl eingeben.</div>
+  </div>
+
+  <details>
+    <summary>Technik-Protokoll (für den Test)</summary>
+    <div id="log"></div>
+  </details>
+</div>
+
+<script>
+(() => {
+  // ---------- Startdaten ----------
+  const START = [
+    { url: "https://vm.tiktok.com/ZGd4y1b3X/", title: "Song 1" },
+    { url: "https://vm.tiktok.com/ZGd4yJ4bj/", title: "Song 2" }
+  ];
+  const STORE_KEY = "ps-tiktok-test-playlist";
+
+  let playlist;
+  try { playlist = JSON.parse(localStorage.getItem(STORE_KEY)) || START.slice(); }
+  catch (e) { playlist = START.slice(); }
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(playlist)); } catch (e) {} };
+
+  // ---------- Elemente ----------
+  const $ = id => document.getElementById(id);
+  const cover = $("cover"), frameBox = $("frameBox"), thumb = $("thumb"), placeholder = $("placeholder");
+  const elTitle = $("title"), elArtist = $("artist"), fill = $("fill"), cur = $("cur"), dur = $("dur");
+  const btnPlay = $("play"), status = $("status"), list = $("list"), logEl = $("log");
+
+  let index = 0, iframe = null, ready = false, playing = false;
+  let duration = 0, current = 0, wantPlay = false;
+
+  const log = (...a) => {
+    const line = new Date().toLocaleTimeString() + "  " + a.map(x => typeof x === "string" ? x : JSON.stringify(x)).join(" ");
+    logEl.textContent = line + "\n" + logEl.textContent;
+  };
+  const fmt = s => { s = Math.max(0, Math.floor(s || 0)); return Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0"); };
+  const setStatus = t => status.textContent = t;
+
+  // ---------- Link → TikTok-ID ----------
+  const idFromText = t => {
+    if (!t) return null;
+    if (/^\d{15,22}$/.test(t.trim())) return t.trim();
+    const m = t.match(/\/(?:video|photo|v1)\/(\d{15,22})/) || t.match(/data-video-id="(\d+)"/);
+    return m ? m[1] : null;
+  };
+
+  async function resolve(track) {
+    if (track.id) return track;
+    let id = idFromText(track.url);
+    try {
+      const r = await fetch("https://www.tiktok.com/oembed?url=" + encodeURIComponent(track.url));
+      if (r.ok) {
+        const j = await r.json();
+        id = id || j.embed_product_id || idFromText(j.html || "");
+        if (j.thumbnail_url) track.thumb = j.thumbnail_url;
+        if (j.author_name && !track.artistFromUser) track.author = j.author_name;
+        if (j.title && (!track.title || /^Song \d+$/.test(track.title))) track.title = j.title.slice(0, 80);
+        log("oEmbed ok:", { id, author: j.author_name });
+      } else log("oEmbed Fehler", r.status);
+    } catch (e) { log("oEmbed nicht erreichbar:", String(e)); }
+    if (id) { track.id = id; save(); }
+    return track;
+  }
+
+  // ---------- Player ----------
+  function send(type, value) {
+    if (!iframe || !iframe.contentWindow) return;
+    const msg = { "x-tiktok-player": true, type };
+    if (value !== undefined) msg.value = value;
+    iframe.contentWindow.postMessage(msg, "*");
+    log("→", type, value ?? "");
+  }
+
+  function scaleFrame() {
+    const w = cover.clientWidth, h = cover.clientHeight;
+    const s = Math.max(w / 325, h / 578);        // füllt das Cover komplett aus
+    frameBox.style.transform = `translate(-50%,-50%) scale(${s})`;
+  }
+  window.addEventListener("resize", scaleFrame);
+
+  async function load(i, autoplay) {
+    index = (i + playlist.length) % playlist.length;
+    const track = await resolve(playlist[index]);
+    renderList();
+    elTitle.textContent = track.title || "Ohne Titel";
+    elArtist.textContent = "PS AI MUSIC" + (track.author ? " · @" + track.author : "");
+    ready = false; playing = false; duration = 0; current = 0; updateUI();
+    thumb.hidden = !track.thumb; if (track.thumb) thumb.src = track.thumb;
+
+    frameBox.innerHTML = "";
+    if (!track.id) {
+      placeholder.hidden = false;
+      placeholder.textContent = "Kurzlink konnte nicht aufgelöst werden. Bitte die lange TikTok-Adresse unten einfügen.";
+      setStatus("⚠️ Keine TikTok-ID gefunden");
+      return;
+    }
+    placeholder.hidden = true;
+    const params = new URLSearchParams({
+      autoplay: autoplay ? "1" : "0", controls: "0", progress_bar: "0", play_button: "0",
+      volume_control: "0", music_info: "0", description: "0", rel: "0",
+      native_context_menu: "0", closed_caption: "0", fullscreen_button: "0", timestamp: "0"
+    });
+    iframe = document.createElement("iframe");
+    iframe.src = `https://www.tiktok.com/player/v1/${track.id}?${params}`;
+    iframe.allow = "autoplay; encrypted-media; fullscreen; picture-in-picture";
+    iframe.title = "TikTok Player";
+    frameBox.appendChild(iframe);
+    scaleFrame();
+    wantPlay = !!autoplay;
+    setStatus("Lädt…");
+    log("Lade ID", track.id);
+  }
+
+  window.addEventListener("message", ev => {
+    let d = ev.data;
+    if (typeof d === "string") { try { d = JSON.parse(d); } catch (e) { return; } }
+    if (!d || !d["x-tiktok-player"]) return;
+    if (d.type !== "onCurrentTime") log("←", d.type, d.value ?? "");
+    switch (d.type) {
+      case "onPlayerReady":
+        ready = true; setStatus("Bereit");
+        if (wantPlay) { send("unMute"); send("play"); }
+        break;
+      case "onStateChange":
+        // -1 init · 0 Ende · 1 spielt · 2 Pause · 3 lädt
+        playing = d.value === 1;
+        setStatus({ "-1": "Bereit", 0: "Ende", 1: "▶ Läuft", 2: "Pause", 3: "Lädt…" }[d.value] || "");
+        if (d.value === 0) next(true);
+        updateUI();
+        break;
+      case "onCurrentTime":
+        if (d.value) { current = d.value.currentTime || 0; duration = d.value.duration || duration; updateUI(); }
+        break;
+      case "onPlayerError":
+        setStatus("⚠️ Player-Fehler – siehe Protokoll");
+        break;
+    }
+  });
+
+  function updateUI() {
+    btnPlay.textContent = playing ? "❚❚" : "▶";
+    fill.style.width = duration ? (current / duration * 100) + "%" : "0";
+    cur.textContent = fmt(current); dur.textContent = fmt(duration);
+  }
+
+  function toggle() {
+    if (!iframe) return;
+    if (playing) { send("pause"); }
+    else { wantPlay = true; send("unMute"); send("play"); }
+    if (!ready) setStatus("Noch nicht bereit – im Modus „Cover sichtbar“ einmal aufs Cover tippen");
+  }
+  function next(auto) { load(index + 1, true); }
+  function prev() { if (current > 3) send("seekTo", 0); else load(index - 1, true); }
+
+  $("bar").addEventListener("click", e => {
+    if (!duration) return;
+    const r = e.currentTarget.getBoundingClientRect();
+    send("seekTo", Math.round((e.clientX - r.left) / r.width * duration));
+  });
+  btnPlay.onclick = toggle; $("next").onclick = () => next(); $("prev").onclick = prev;
+
+  // ---------- Modus ----------
+  const setMode = hidden => {
+    cover.classList.toggle("hiddenMode", hidden);
+    $("mHidden").classList.toggle("on", hidden);
+    $("mVisible").classList.toggle("on", !hidden);
+    log("Modus:", hidden ? "versteckt" : "sichtbar");
+  };
+  $("mVisible").onclick = () => setMode(false);
+  $("mHidden").onclick = () => setMode(true);
+
+  // ---------- Playlist ----------
+  function renderList() {
+    list.innerHTML = "";
+    playlist.forEach((t, i) => {
+      const row = document.createElement("div");
+      row.className = "item" + (i === index ? " active" : "");
+      row.innerHTML = `<div class="num">${i === index && playing ? "♪" : i + 1}</div>
+        <div class="t"><b></b><small>${t.id ? "TikTok · bereit" : "TikTok · Link"}</small></div>
+        <button class="x" aria-label="Entfernen">✕</button>`;
+      row.querySelector("b").textContent = t.title || "Ohne Titel";
+      row.onclick = () => load(i, true);
+      row.querySelector(".x").onclick = e => {
+        e.stopPropagation(); playlist.splice(i, 1); save();
+        if (!playlist.length) { playlist = START.slice(); save(); }
+        load(Math.min(index, playlist.length - 1), false);
+      };
+      list.appendChild(row);
+    });
+  }
+
+  $("addBtn").onclick = () => {
+    const url = $("inUrl").value.trim(); if (!url) return;
+    const title = $("inTitle").value.trim();
+    playlist.push({ url, title: title || "Song " + (playlist.length + 1), artistFromUser: !!title });
+    save(); $("inUrl").value = ""; $("inTitle").value = "";
+    load(playlist.length - 1, false);
+  };
+
+  load(0, false);
+})();
+</script>
+</body>
+</html>

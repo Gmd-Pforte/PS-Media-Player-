@@ -1,4 +1,4 @@
-const $=id=>document.getElementById(id);const notice=s=>$('status').textContent=s;let page=1,users=[];const endpoint=API+'/functions/v1/psms-admin';async function invoke(action,extra={}){if(!session?.access_token)throw Error('Bitte anmelden');const r=await fetch(endpoint,{method:'POST',headers:{...authHeads()},body:JSON.stringify({action,...extra})});const d=await r.json();if(!r.ok)throw Error([d.error,d.detail].filter(Boolean).join(': ')||'Verbindung fehlgeschlagen');return d}async function load(){try{const role=await invoke('admin_role');$('primary-admin-controls').classList.toggle('hidden',!role.primary);$('primary-password-reset').classList.toggle('hidden',!role.primary);const d=await invoke('list',{page});users=d.users||[];document.getElementById('stat-users').textContent=users.length+(users.length===50?'+':'');$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');render();await moderation();await activity();switchView(sessionStorage.getItem('psms_admin_view')||'overview');loadSupportTickets();notice('Administratorzugriff bestätigt')}catch(e){notice(e.message);$('dashboard').classList.add('hidden')}}function render(){const q=$('search').value.toLowerCase();$('users').replaceChildren();for(const u of users.filter(x=>(x.email+' '+x.artist_name).toLowerCase().includes(q))){const el=document.createElement('div');el.className='item';const info=document.createElement('div');info.className='info';const name=document.createElement('strong');name.textContent=u.email;const meta=document.createElement('small');meta.textContent=(u.is_admin?'Administrator':'Benutzer')+(u.artist_name?' · Künstler: '+u.artist_name:'')+' · Registriert: '+new Date(u.created_at).toLocaleDateString('de-DE');info.append(name,meta);el.append(info);const details=document.createElement('button');details.type='button';details.className='btn small secondary';details.textContent='Kontoakte öffnen';details.onclick=()=>openUserDetail(u);el.append(details);if(!u.is_admin){
+const $=id=>document.getElementById(id);const notice=s=>$('status').textContent=s;let page=1,users=[];const endpoint=API+'/functions/v1/psms-admin';async function invoke(action,extra={}){if(!session?.access_token)throw Error('Bitte anmelden');const r=await fetch(endpoint,{method:'POST',headers:{...authHeads()},body:JSON.stringify({action,...extra})});const d=await r.json();if(!r.ok)throw Error([d.error,d.detail].filter(Boolean).join(': ')||'Verbindung fehlgeschlagen');return d}async function load(){try{const role=await invoke('admin_role');$('admin-storage-nav').classList.toggle('hidden',!role.primary);$('primary-admin-controls').classList.toggle('hidden',!role.primary);$('primary-password-reset').classList.toggle('hidden',!role.primary);const d=await invoke('list',{page});users=d.users||[];document.getElementById('stat-users').textContent=users.length+(users.length===50?'+':'');$('login').classList.add('hidden');$('dashboard').classList.remove('hidden');render();await moderation();await activity();switchView(sessionStorage.getItem('psms_admin_view')||'overview');loadSupportTickets();notice('Administratorzugriff bestätigt')}catch(e){notice(e.message);$('dashboard').classList.add('hidden')}}function render(){const q=$('search').value.toLowerCase();$('users').replaceChildren();for(const u of users.filter(x=>(x.email+' '+x.artist_name).toLowerCase().includes(q))){const el=document.createElement('div');el.className='item';const info=document.createElement('div');info.className='info';const name=document.createElement('strong');name.textContent=u.email;const meta=document.createElement('small');meta.textContent=(u.is_admin?'Administrator':'Benutzer')+(u.artist_name?' · Künstler: '+u.artist_name:'')+' · Registriert: '+new Date(u.created_at).toLocaleDateString('de-DE');info.append(name,meta);el.append(info);const details=document.createElement('button');details.type='button';details.className='btn small secondary';details.textContent='Kontoakte öffnen';details.onclick=()=>openUserDetail(u);el.append(details);if(!u.is_admin){
  const role=document.createElement('select');role.setAttribute('aria-label','Kontotyp');for(const [value,label] of [['listener','🎧 Hörer'],['artist','🎤 Künstler']]){const o=document.createElement('option');o.value=value;o.textContent=label;role.append(o)}role.value=u.role|| (u.artist_name?'artist':'listener');
  const saveRole=document.createElement('button');saveRole.className='btn small secondary';saveRole.textContent='Rolle speichern';saveRole.onclick=async()=>{if(!confirm('Kontotyp für '+u.email+' auf '+role.options[role.selectedIndex].text+' ändern?'))return;saveRole.disabled=true;try{await invoke('admin_set_user_role',{id:u.id,role:role.value});notice('Kontotyp gespeichert.');await load()}catch(e){notice(e.message);saveRole.disabled=false}};
  const reset=document.createElement('button');reset.className='btn small secondary';reset.textContent='Passwort neu setzen';reset.onclick=()=>{const box=document.createElement('div');box.className='ps-admin-reset-box';const input=document.createElement('input');input.type='password';input.placeholder='Neues Passwort (mind. 12 Zeichen)';input.autocomplete='new-password';const show=document.createElement('button');show.type='button';show.className='btn secondary small';show.textContent='👁 Anzeigen';show.onclick=()=>{input.type=input.type==='password'?'text':'password';show.textContent=input.type==='password'?'👁 Anzeigen':'🙈 Verbergen'};const apply=document.createElement('button');apply.className='btn small';apply.textContent='Neues Passwort speichern';const cancel=document.createElement('button');cancel.className='btn secondary small';cancel.textContent='Abbrechen';const note=document.createElement('small');note.textContent='Das bisherige Passwort kann nicht ausgelesen werden. Das neue Passwort musst du dem Kontoinhaber sicher mitteilen.';cancel.onclick=()=>box.remove();apply.onclick=async()=>{if(input.value.length<12)return notice('Passwort muss mindestens 12 Zeichen haben.');if(!confirm('Passwort für '+u.email+' wirklich ersetzen?'))return;apply.disabled=true;try{await invoke('admin_set_user_password',{id:u.id,password:input.value});input.value='';box.remove();notice('Neues Passwort gespeichert. Bitte dem Benutzer sicher mitteilen.')}catch(e){notice(e.message);apply.disabled=false}};box.append(note,input,show,apply,cancel);el.append(box)};el.append(role,saveRole,reset);
@@ -15,7 +15,7 @@ const $=id=>document.getElementById(id);const notice=s=>$('status').textContent=
  form.onsubmit=async e=>{e.preventDefault();if(!title.value.trim())return;const selectedAlbum=(album.value==='__new__'?newAlbum.value:album.value).trim();if(album.value==='__new__'&&!selectedAlbum)return feedback.textContent='Bitte einen neuen Albumnamen eingeben.';const p=selectedAlbum?Number(position.value):null;if(p!==null&&(!Number.isInteger(p)||p<1||p>10000))return feedback.textContent='Bitte gültige Position eingeben.';if(!confirm('Songdaten wirklich ändern?'))return;save.disabled=true;try{await invoke('admin_update_song_metadata',{id:song.id,title:title.value.trim(),album_title:selectedAlbum,track_position:p});closeUserDetail();$('ps-user-detail-title').textContent='Kontodetails';await moderation();notice('Songdaten gespeichert.')}catch(err){feedback.textContent=err.message}finally{save.disabled=false}};
 }
 async function moderation(){try{const d=await invoke('moderation_list');$('stat-artists').textContent=d.artistAccounts?.length??d.artists?.length??0;$('stat-songs').textContent=d.songs?.length||0;$('stat-blocked').textContent=(d.artists||[]).filter(a=>a.suspended).length;$('artistslist').replaceChildren();$('songlist').replaceChildren();for(const a of d.artistAccounts||[]){const row=document.createElement('div');row.className='item adminrow';const info=document.createElement('div');info.className='info';const name=document.createElement('strong');name.textContent=a.artist_name||a.email||'Künstlerkonto';const meta=document.createElement('small');const labels={registered:'Registriert · Profil noch nicht eingerichtet',ready:'Profil eingerichtet · noch keine Songs',published:'Songs veröffentlicht',blocked:'Gesperrt'};meta.textContent=(labels[a.status]||'Registriert')+' · '+a.song_count+' Songs · Anmeldung: '+new Date(a.registered_at).toLocaleDateString('de-DE')+(a.last_sign_in_at?' · Zuletzt: '+new Date(a.last_sign_in_at).toLocaleDateString('de-DE'):' · Noch nicht angemeldet');const email=document.createElement('small');email.textContent=a.email;info.append(name,email,meta);row.append(info);if(a.profile_exists){const details=document.createElement('button');details.className='btn secondary small';details.textContent='Profil ansehen';details.onclick=()=>inspectArtist(a.id);row.append(details);const lock=document.createElement('button');lock.className='btn secondary small';lock.textContent=a.suspended?'Entsperren':'Sperren';lock.onclick=async()=>{if(!confirm((a.suspended?'Entsperren':'Sperren')+' für '+(a.artist_name||a.email)+'?'))return;try{await invoke('moderate_artist',{id:a.id,suspended:!a.suspended});await moderation()}catch(e){notice(e.message)}};row.append(lock);const del=document.createElement('button');del.className='btn danger small';del.textContent='Künstler löschen';del.onclick=()=>openDeleteDialog({type:'artist',id:a.id,name:a.artist_name||a.email});row.append(del)}else{const help=document.createElement('span');help.textContent='Profil noch ausstehend';help.className='ps-admin-pending';row.append(help)}$('artistslist').append(row)}
-for(const s of d.songs||[]){const row=document.createElement('div');row.className='item adminrow';const t=document.createElement('div');t.className='info';const name=document.createElement('strong');name.textContent=s.title;const sub=document.createElement('small');sub.textContent=s.hidden?'Ausgeblendet':'Öffentlich';t.append(name,sub);const btn=document.createElement('button');btn.className='btn secondary';btn.textContent=s.hidden?'Wieder anzeigen':'Ausblenden';btn.onclick=async()=>{try{await invoke('moderate_song',{id:s.id,hidden:!s.hidden});await moderation()}catch(e){notice(e.message)}};const del=document.createElement('button');del.className='btn danger';del.textContent='Song löschen';del.onclick=async()=>{openDeleteDialog({type:'song',id:s.id,name:s.title})};const edit=document.createElement('button');edit.type='button';edit.className='btn secondary small';edit.textContent='✎ Bearbeiten';edit.onclick=()=>adminEditSong(s);row.append(t,edit,btn,del);$('songlist').append(row)}}catch(e){notice('Moderation: '+e.message)}}$('refreshmoderation').onclick=moderation;$('reload').onclick=load;$('search').oninput=render;$('previous').onclick=()=>{if(page>1){page--;load()}};$('next').onclick=()=>{if(users.length===50){page++;load()}};$('logout').onclick=async()=>{if(session?.access_token)await fetch(API+'/auth/v1/logout',{method:'POST',headers:authHeads()}).catch(()=>{});session=null;localStorage.removeItem(PSMS_SESSION_KEY);$('login').classList.remove('hidden');$('dashboard').classList.add('hidden');notice('Abgemeldet')};check().catch(e=>notice(e.message));const sectionNames={overview:'Übersicht',activity:'Aktivitäten',artists:'Künstler',songs:'Veröffentlichungen',users:'Benutzer',playlists:'Playlists',streams:'Streams',editorial:'Redaktion',support:'Support · Alle Konten',settings:'Einstellungen'};function switchView(name){if(!sectionNames[name])return;sessionStorage.setItem('psms_admin_view',name);if(name==='playlists')loadAdminPlaylists();if(name==='streams')loadStreamStats();if(name==='editorial')loadEditorial();if(name==='support')loadSupportTickets();for(const k of Object.keys(sectionNames)){$('view-'+k).classList.toggle('hidden',k!==name)}document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));$('viewtitle').textContent=sectionNames[name]}document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));$('quickactivity').onclick=()=>switchView('activity');$('reloadall').onclick=()=>load();let userDetailPreviousFocus=null;
+for(const s of d.songs||[]){const row=document.createElement('div');row.className='item adminrow';const t=document.createElement('div');t.className='info';const name=document.createElement('strong');name.textContent=s.title;const sub=document.createElement('small');sub.textContent=s.hidden?'Ausgeblendet':'Öffentlich';t.append(name,sub);const btn=document.createElement('button');btn.className='btn secondary';btn.textContent=s.hidden?'Wieder anzeigen':'Ausblenden';btn.onclick=async()=>{try{await invoke('moderate_song',{id:s.id,hidden:!s.hidden});await moderation()}catch(e){notice(e.message)}};const del=document.createElement('button');del.className='btn danger';del.textContent='Song löschen';del.onclick=async()=>{openDeleteDialog({type:'song',id:s.id,name:s.title})};const edit=document.createElement('button');edit.type='button';edit.className='btn secondary small';edit.textContent='✎ Bearbeiten';edit.onclick=()=>adminEditSong(s);row.append(t,edit,btn,del);$('songlist').append(row)}}catch(e){notice('Moderation: '+e.message)}}$('refreshmoderation').onclick=moderation;$('reload').onclick=load;$('search').oninput=render;$('previous').onclick=()=>{if(page>1){page--;load()}};$('next').onclick=()=>{if(users.length===50){page++;load()}};$('logout').onclick=async()=>{if(session?.access_token)await fetch(API+'/auth/v1/logout',{method:'POST',headers:authHeads()}).catch(()=>{});session=null;localStorage.removeItem(PSMS_SESSION_KEY);$('login').classList.remove('hidden');$('dashboard').classList.add('hidden');notice('Abgemeldet')};check().catch(e=>notice(e.message));const sectionNames={overview:'Übersicht',activity:'Aktivitäten',artists:'Künstler',songs:'Veröffentlichungen',users:'Benutzer',playlists:'Playlists',streams:'Streams',editorial:'Redaktion',support:'Support · Alle Konten',storage:'Speicherverwaltung',settings:'Einstellungen'};function switchView(name){if(!sectionNames[name])return;if(name==='storage'&&$('admin-storage-nav').classList.contains('hidden'))name='overview';sessionStorage.setItem('psms_admin_view',name);if(name==='storage'&&!storageBusy)loadStorageArtists();if(name==='playlists')loadAdminPlaylists();if(name==='streams')loadStreamStats();if(name==='editorial')loadEditorial();if(name==='support')loadSupportTickets();for(const k of Object.keys(sectionNames)){$('view-'+k).classList.toggle('hidden',k!==name)}document.querySelectorAll('[data-view]').forEach(b=>b.classList.toggle('active',b.dataset.view===name));$('viewtitle').textContent=sectionNames[name]}document.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>switchView(b.dataset.view));$('quickactivity').onclick=()=>switchView('activity');$('reloadall').onclick=()=>load();let userDetailPreviousFocus=null;
 function closeUserDetail(){const modal=$('ps-user-detail-overlay');modal.classList.add('hidden');document.body.classList.remove('ps-admin-user-open');userDetailPreviousFocus?.focus()}
 $('ps-user-detail-close').onclick=closeUserDetail;
 $('ps-user-detail-overlay').addEventListener('click',e=>{if(e.target===$('ps-user-detail-overlay'))closeUserDetail()});
@@ -91,3 +91,90 @@ setInterval(()=>{if(!document.hidden&&session?.access_token&&!$('dashboard').cla
 
 $('admin-support-chat-refresh').onclick=async()=>{if(adminActiveTicket)await openAdminTicket(adminActiveTicket);await loadSupportTickets()};
 setInterval(()=>{if(!document.hidden&&session?.access_token&&sessionStorage.getItem('psms_admin_view')==='support'&&adminActiveTicket)openAdminTicket(adminActiveTicket).catch(console.warn)},8000);
+
+/* Storage management: primary admin, explicit user-started, sequential resumable migration. */
+let storageBusy=false,storageStop=false,storageSongs=[],storageLoadId=0;
+const storageInfo=s=>$('storage-info').textContent=s;
+async function storageCall(action,extra={}){
+ await ensureSession();
+ if(!session?.access_token)throw Error('Bitte erneut anmelden.');
+ return psmsDropboxCall(session.access_token,{action,...extra});
+}
+function storageControls(){
+ $('storage-artist').disabled=storageBusy;
+ $('storage-reload').disabled=storageBusy;
+ $('storage-stop').disabled=!storageBusy||storageStop;
+ $('storage-all').disabled=storageBusy||!storageSongs.some(s=>s.eligible);
+}
+function renderStorage(){
+ const list=$('storage-list');list.replaceChildren();
+ const db=storageSongs.filter(s=>s.provider==='dropbox').length, sb=storageSongs.filter(s=>s.provider==='supabase').length;
+ $('storage-summary').textContent=storageSongs.length+' Songs · '+db+' Dropbox · '+sb+' Supabase'+(storageSongs.length-db-sb?' · '+(storageSongs.length-db-sb)+' andere Quelle':'');
+ for(const s of storageSongs){
+  const row=document.createElement('div');row.className='item adminrow';
+  const info=document.createElement('div');info.className='info';
+  const title=document.createElement('strong');title.textContent=s.title;
+  const sub=document.createElement('small');sub.textContent=s.provider==='dropbox'?'✓ Dropbox':s.provider==='supabase'?(s.eligible?'Supabase · bereit':'Supabase · nicht freigegeben'):'Andere Audioquelle';
+  info.append(title,sub);row.append(info);
+  if(s.eligible){const b=document.createElement('button');b.type='button';b.className='btn secondary small';b.textContent='Übertragen';b.disabled=storageBusy;b.onclick=()=>transferStorage([s]);row.append(b);}
+  list.append(row);
+ }
+ if(!storageSongs.length)list.textContent='Keine Songs vorhanden.';
+ storageControls();
+}
+async function loadStorageArtists(){
+ if(storageBusy)return;
+ const seq=++storageLoadId;
+ try{
+  storageSongs=[];storageControls();
+  const select=$('storage-artist'),previous=select.value||sessionStorage.getItem('psms_storage_artist');
+  const d=await storageCall('admin_storage_artists');if(seq!==storageLoadId)return;
+  select.replaceChildren();
+  for(const a of d.artists||[]){const o=document.createElement('option');o.value=a.user_id;o.textContent=a.artist_name+(a.suspended?' (gesperrt)':'');select.append(o);}
+  if([...select.options].some(o=>o.value===previous))select.value=previous;
+  else{const own=[...select.options].find(o=>o.textContent==='PS AI MUSIC');if(own)select.value=own.value;}
+  await loadStorageSongs();
+ }catch(e){if(seq===storageLoadId)storageInfo(e.message);}
+}
+async function loadStorageSongs(preserveInfo=false){
+ if(storageBusy)return;
+ const seq=++storageLoadId,owner=$('storage-artist').value;
+ storageSongs=[];renderStorage();
+ if(!owner)return;
+ sessionStorage.setItem('psms_storage_artist',owner);
+ if(!preserveInfo)storageInfo('Songs werden geprüft …');
+ try{
+  let page=0,all=[];
+  while(true){const d=await storageCall('admin_storage_songs',{owner_id:owner,page});if(seq!==storageLoadId)return;all.push(...(d.songs||[]));if(!d.has_more)break;page++;}
+  storageSongs=all;renderStorage();if(!preserveInfo)storageInfo('Bereit. Originaldateien bleiben erhalten.');
+ }catch(e){if(seq===storageLoadId)storageInfo(e.message);}
+}
+async function transferStorage(targets){
+ if(storageBusy||!targets.length)return;
+ const owner=$('storage-artist').value,name=$('storage-artist').selectedOptions[0]?.textContent||'Künstler';
+ if(!confirm(targets.length+' Song(s) von '+name+' nach Dropbox übertragen? Die Originale bleiben erhalten.'))return;
+ storageBusy=true;storageStop=false;storageLoadId++;renderStorage();
+ const progress=$('storage-progress');progress.max=targets.length;progress.value=0;
+ let success=0,failed=0,errors=[];
+ try{
+  for(const song of targets){
+   if(storageStop)break;
+   storageInfo('Übertrage '+(success+failed+1)+'/'+targets.length+': '+song.title+' …');
+   try{
+    const d=await storageCall('admin_migrate_song',{owner_id:owner,song_id:song.id});
+    if(!d.ok)throw Error(d.error||'Übertragung nicht bestätigt.');
+    song.provider='dropbox';song.eligible=false;success++;
+   }catch(e){failed++;errors.push(song.title+': '+e.message);storageStop=true;}
+   progress.value=success+failed;renderStorage();
+  }
+ }finally{
+  storageBusy=false;storageStop=false;
+  await loadStorageSongs(true);
+  storageInfo(success+' bestätigt, '+failed+' Fehler, '+(targets.length-success-failed)+' nicht gestartet. Originale bleiben bestehen.'+(errors.length?' '+errors.join(' | ')+' – bitte Status prüfen und bei Bedarf erneut starten.':''));
+ }
+}
+$('storage-artist').onchange=()=>loadStorageSongs();
+$('storage-reload').onclick=()=>loadStorageArtists();
+$('storage-all').onclick=()=>transferStorage(storageSongs.filter(s=>s.eligible));
+$('storage-stop').onclick=()=>{storageStop=true;storageControls();storageInfo('Stoppe nach dem aktuellen Song …');};
+window.addEventListener('beforeunload',e=>{if(storageBusy){e.preventDefault();e.returnValue='';}});

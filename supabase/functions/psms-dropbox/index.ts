@@ -111,6 +111,62 @@ async function audioLink(t:string,id:string){
  if(x)return rawUrl(x.url);
  throw new Fail("Kein öffentlicher Nur-Lese-Audiolink verfügbar.",502);
 }
+// Admin storage migration. No source file deletion, no new song rows.
+const SOURCE_PREFIX=API+"/storage/v1/object/public/ps-music-audio/";
+const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),v=>v.toString(16).padStart(2,"0")).join("");
+async function migrationHash(b:Uint8Array){
+ const n=Math.ceil(b.length/4194304),hashes=new Uint8Array(n*32);
+ for(let i=0;i<n;i++)hashes.set(new Uint8Array(await crypto.subtle.digest("SHA-256",b.slice(i*4194304,Math.min((i+1)*4194304,b.length)))),i*32);
+ return hex(await crypto.subtle.digest("SHA-256",hashes));
+}
+function sourceName(song:any){
+ const prefix=SOURCE_PREFIX+song.owner_id+"/";
+ if(!UUID.test(String(song.owner_id))||typeof song.audio_url!=="string"||!song.audio_url.startsWith(prefix))return null;
+ const name=song.audio_url.slice(prefix.length);
+ return /^[a-f0-9-]{36}\.mp3$/i.test(name)&&UUID.test(name.slice(0,-4))?name:null;
+}
+async function migrateOne(song:any){
+ const source=sourceName(song);
+ if(!source)throw new Fail("Keine unterstützte Supabase-MP3.",409);
+ const a=await artist(song.owner_id);
+ if(!a||a.suspended||song.hidden)throw new Fail("Ausgeblendete oder gesperrte Veröffentlichungen werden nicht übertragen.",403);
+ const r=await fetch(API+"/storage/v1/object/authenticated/ps-music-audio/"+song.owner_id+"/"+source,{headers:{apikey:SERVICE,Authorization:"Bearer "+SERVICE}});
+ if(!r.ok)throw new Fail("Originaldatei nicht lesbar.",502);
+ const size=Number(r.headers.get("content-length")||0);
+ if(size>MAX){await r.body?.cancel();throw new Fail("MP3 größer als 25 MB.",413);}
+ const bytes=new Uint8Array(await r.arrayBuffer());
+ if(!bytes.length||bytes.length>MAX)throw new Fail("Ungültige Dateigröße.",413);
+ const hash=await migrationHash(bytes),t=await token(),f=await folder(t,song.owner_id,a.artist_name,true);
+ // Use stable names, include the old source UUID for recovery. Never overwrite.
+ let path=f.path_display+"/migrated-"+song.id+"-"+source;
+ const oldPath=f.path_display+"/migrated-"+song.id+".mp3";
+ const older=await dbx(t,"files/get_metadata",{path:oldPath});
+ let saved:any=null;
+ if(older.ok){path=oldPath;saved=older.data;}
+ else{
+  const lookup=await dbx(t,"files/get_metadata",{path});
+  if(lookup.ok)saved=lookup.data;
+ }
+ if(!saved){
+  const up=await fetch("https://content.dropboxapi.com/2/files/upload",{method:"POST",headers:{Authorization:"Bearer "+t,"Content-Type":"application/octet-stream","Dropbox-API-Arg":headerJSON({path,mode:"add",autorename:false,mute:true,strict_conflict:true})},body:bytes});
+  if(up.ok)saved=await up.json();
+  else{const again=await dbx(t,"files/get_metadata",{path});if(again.ok)saved=again.data;else throw new Fail("Dropbox-Upload fehlgeschlagen.",502);}
+ }
+ if(!FILE_ID.test(saved.id)||saved[".tag"]&&saved[".tag"]!=="file"||saved.size!==bytes.length||saved.content_hash!==hash||saved.path_lower!==path.toLowerCase())throw new Fail("Prüfsumme oder Zielpfad stimmt nicht. Original bleibt erhalten.",409);
+ const latest=await rest("psms_artist_songs?select=id,owner_id,audio_url,hidden&id=eq."+encodeURIComponent(song.id));
+ const current=latest?.[0],active=await artist(song.owner_id);
+ if(!current||current.hidden||!active||active.suspended||current.owner_id!==song.owner_id)throw new Fail("Veröffentlichung wurde zwischenzeitlich geändert.",409);
+ if(current.audio_url===marker(saved.id))return {ok:true,already_migrated:true,title:song.title};
+ if(current.audio_url!==song.audio_url)throw new Fail("Audioquelle wurde zwischenzeitlich geändert.",409);
+ const raw=await audioLink(t,saved.id);
+ const probe=await fetch(raw,{headers:{Range:"bytes=0-31"},redirect:"follow"});
+ const mime=(probe.headers.get("content-type")||"").toLowerCase();
+ await probe.body?.cancel().catch(()=>{});
+ if(!probe.ok||!(/audio\/|application\/octet-stream/.test(mime)))throw new Fail("Dropbox-Wiedergabelink konnte nicht geprüft werden.",502);
+ const changed=await rest("psms_artist_songs?id=eq."+encodeURIComponent(song.id)+"&owner_id=eq."+encodeURIComponent(song.owner_id)+"&audio_url=eq."+encodeURIComponent(song.audio_url)+"&hidden=eq.false",{method:"PATCH",headers:{Prefer:"return=representation"},body:JSON.stringify({audio_url:marker(saved.id)})});
+ if(!Array.isArray(changed)||changed.length!==1)throw new Fail("Song wurde zwischenzeitlich geändert; Original bleibt erhalten.",409);
+ return {ok:true,title:song.title,bytes:bytes.length,hash_verified:true,original_retained:true};
+}
 Deno.serve(async(req:Request)=>{
  if(req.method==="OPTIONS")return new Response(null,{status:204,headers:CORS});
  if(req.method!=="POST")return json({error:"POST erforderlich"},405);
@@ -168,6 +224,29 @@ Deno.serve(async(req:Request)=>{
    }catch(e){await dbx(t,"files/delete_v2",{path:saved.id}).catch(()=>{});throw e;}
   }
   const body=await req.json();
+  if(["admin_storage_artists","admin_storage_songs","admin_migrate_song"].includes(body.action)){
+   // Match the existing PS Control primary-admin rule, using server-verified identity.
+   if(user.email?.toLowerCase()!=="psaimusic2024@gmail.com"||!user.email_confirmed_at)throw new Fail("Nur der Hauptadministrator darf Speicherübertragungen verwalten.",403);
+   if(body.action==="admin_storage_artists"){
+    const rows=await rest("psms_artists?select=user_id,artist_name,suspended&order=artist_name.asc");
+    return json({artists:rows||[]});
+   }
+   const owner=String(body.owner_id||"");
+   if(!UUID.test(owner))throw new Fail("Ungültiger Künstler.");
+   const a=await artist(owner);if(!a)throw new Fail("Künstler nicht gefunden.",404);
+   if(body.action==="admin_storage_songs"){
+    const page=Number(body.page??0);
+    if(!Number.isInteger(page)||page<0||page>10000)throw new Fail("Ungültige Seite.");
+    const rows=await rest("psms_artist_songs?select=id,owner_id,title,audio_url,hidden&owner_id=eq."+encodeURIComponent(owner)+"&order=created_at.asc,id.asc&limit=200&offset="+(page*200));
+    const songs=(rows||[]).map((song:any)=>({id:song.id,title:song.title,provider:typeof song.audio_url==="string"&&song.audio_url.startsWith(PREFIX)?"dropbox":sourceName(song)?"supabase":"other",eligible:!a.suspended&&!song.hidden&&!!sourceName(song),hidden:!!song.hidden}));
+    return json({songs,has_more:songs.length===200,suspended:!!a.suspended});
+   }
+   if(!UUID.test(String(body.song_id||"")))throw new Fail("Ungültige Song-ID.");
+   const rows=await rest("psms_artist_songs?select=id,owner_id,title,audio_url,hidden&id=eq."+encodeURIComponent(body.song_id)+"&owner_id=eq."+encodeURIComponent(owner));
+   const song=rows?.[0];if(!song)throw new Fail("Song nicht gefunden.",404);
+   if(typeof song.audio_url==="string"&&song.audio_url.startsWith(PREFIX))return json({ok:true,already_migrated:true,title:song.title});
+   return json(await migrateOne(song));
+  }
   if(body.action==="status"){
    const a=await artist(user.id);
    if(!a||a.suspended)throw new Fail("Aktives Künstlerprofil erforderlich.",403);

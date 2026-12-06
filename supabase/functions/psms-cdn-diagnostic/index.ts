@@ -5,10 +5,10 @@ const CORS={"Access-Control-Allow-Origin":"https://stream.psaimusic2024.de","Acc
 function json(data:unknown,status=200){return new Response(JSON.stringify(data),{status,headers:{...CORS,"Content-Type":"application/json"}})}
 async function timed(url:string,init:RequestInit={}){return fetch(url,{...init,redirect:"manual",signal:AbortSignal.timeout(12000)})}
 function enabled(x:any){return typeof x?.enabled==="boolean"?x.enabled:null}
-async function probe(url:string){
+async function probe(url:string,range=true){
  const t=Date.now();
  try {
-  const r=await timed(url,{headers:{Range:"bytes=0-4095"}});
+  const r=await timed(url,{headers:range?{Range:"bytes=0-4095"}:{}});
   const result={status:r.status,type:r.headers.get("content-type"),range:r.headers.get("content-range"),cache:r.headers.get("cache")||r.headers.get("x-cache"),cache_control:r.headers.get("cache-control"),redirect_host:null as string|null,ms:Date.now()-t};
   const loc=r.headers.get("location");if(loc){try{result.redirect_host=new URL(loc,url).hostname}catch{}}
   let error_source:string|null=null;
@@ -56,7 +56,15 @@ Deno.serve(async(req)=>{
   const direct=new URL("https://www.dropbox.com"+src.pathname);
   direct.searchParams.set("rlkey",src.searchParams.get("rlkey")!);direct.searchParams.set("raw","1");
   const content=new URL(direct.href);content.hostname="dl.dropboxusercontent.com";
-  const [dropbox,dropbox_content,first]=await Promise.all([probe(direct.href),probe(content.href),probe(url.href)]);
-  return json({ok:true,diagnostic_version:2,api_status:r.status,resource:info,dropbox,dropbox_content,first,second:await probe(url.href)});
+  const extra=new URL(content.href);
+  extra.searchParams.set("md5","AAAAAAAAAAAAAAAAAAAAAA");extra.searchParams.set("expires",String(expires));
+  const [dropbox_content,dropbox_extra_parameters,cdn_range,cdn_without_range]=await Promise.all([probe(content.href),probe(extra.href),probe(url.href),probe(url.href,false)]);
+  let origin_group:unknown=null;
+  try{
+   const group=await timed("https://api.gcore.com/cdn/origin_groups/1539065",{headers:{Authorization:"APIKey "+token,Accept:"application/json"}});
+   if(group.ok){const g=await group.json();origin_group={status:group.status,origins:Array.isArray(g.origins)?g.origins.map((x:any)=>({source:x.source==="dl.dropboxusercontent.com"||x.source==="www.dropbox.com"?x.source:"other",host_header_override:x.host_header_override==="dl.dropboxusercontent.com"||x.host_header_override==="www.dropbox.com"?x.host_header_override:null,enabled:x.enabled??null})):null};}
+   else{await group.body?.cancel();origin_group={status:group.status};}
+  }catch{origin_group={error:"Abfrage fehlgeschlagen"}}
+  return json({ok:true,diagnostic_version:3,api_status:r.status,resource:info,origin_group,dropbox_content,dropbox_extra_parameters,cdn_range,cdn_without_range});
  }catch(e){return json({error:"Diagnose fehlgeschlagen: "+(e instanceof Error?e.name:"Unbekannt")},502)}
 });

@@ -99,7 +99,7 @@ async function openEditor(tracks){
     current=tracks.find(t=>t.id===sel.value)||tracks[0];
     if(!await enabled()){status.textContent='Hörproben sind noch nicht eingerichtet. Bitte zuerst den SQL-Schritt in Supabase ausführen und die Seite neu laden.';return}
     try{
-      const src=typeof secureAudioUrl==='function'?await secureAudioUrl(current.audio_url):current.audio_url;
+      const src=typeof secureAudioUrl==='function'?await secureAudioUrl(current.audio_url):psmsIsDropboxAudio(current.audio_url)?await psmsDropboxResolve(current.audio_url,await token()):current.audio_url;
       const r=await fetch(src);if(!r.ok)throw Error('Song konnte nicht geladen werden.');buf=await r.arrayBuffer();
       const info=parseFrames(buf);total=info.total;if(info.frames.length<50)throw Error('Die MP3-Datei konnte nicht gelesen werden.');
       // grobe Lautstärke-Ansicht aus den Frame-Größen

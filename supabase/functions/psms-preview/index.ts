@@ -132,10 +132,20 @@ export async function handler(req) {
 
     // 4. Volle MP3 aus dem privaten Speicher laden
     const audioPrefix = URL_ + "/storage/v1/object/public/" + AUDIO_BUCKET + "/";
+    let dl;
+    if (song.audio_url?.startsWith(URL_ + "/functions/v1/psms-dropbox?file=")) {
+      const resolved = await fetch(URL_ + "/functions/v1/psms-dropbox", { method:"POST", headers:{apikey:env("SUPABASE_ANON_KEY"),Authorization:"Bearer "+jwt,"Content-Type":"application/json"}, body:JSON.stringify({action:"resolve",audio_url:song.audio_url}) });
+      if (!resolved.ok) return json({error:"Dropbox-Song konnte nicht aufgelöst werden"},502);
+      const data=await resolved.json();
+      const raw=new URL(data.url);
+      if(raw.protocol!=="https:"||raw.hostname!=="www.dropbox.com"||!/^\/(?:scl\/fi|s)\//.test(raw.pathname)||raw.searchParams.get("raw")!=="1")return json({error:"Ungültige Dropbox-Audioquelle"},400);
+      dl=await fetch(raw.href);
+    } else {
     if (!song.audio_url?.startsWith(audioPrefix)) return json({ error: "Audioquelle wird nicht unterstützt" }, 400);
     const audioPath = decodeURIComponent(song.audio_url.slice(audioPrefix.length));
     if (!audioPath || audioPath.includes("..")) return json({ error: "Ungültige Audiodatei" }, 400);
-    const dl = await fetch(URL_ + "/storage/v1/object/authenticated/" + AUDIO_BUCKET + "/" + audioPath.split("/").map(encodeURIComponent).join("/"), { headers: svc });
+    dl = await fetch(URL_ + "/storage/v1/object/authenticated/" + AUDIO_BUCKET + "/" + audioPath.split("/").map(encodeURIComponent).join("/"), { headers: svc });
+    }
     if (!dl.ok) return json({ error: "Song konnte nicht geladen werden (" + dl.status + ")" }, 502);
     const full = new Uint8Array(await dl.arrayBuffer());
 

@@ -874,3 +874,43 @@ body:not(.psl-artist-zone) #psl-tabbar .psl-tab-a{display:none}
 
 /* Embedded artist profile: fullscreen main player must sit above profile overlay. */
 body.ps-profile-open .player.expanded{z-index:12050!important}
+
+/* Home only: horizontal artist shelves. Preserve original player, color variables,
+   animated featured cards, ambient effects and all other list views. */
+body.psl #homeview #songs.psl-artist-shelves{
+ background:none;border:0;border-radius:0;padding:0;backdrop-filter:none;
+ display:flex;flex-direction:column;gap:26px;min-width:0;
+}
+#homeview .psl-single-group{min-width:0}
+#homeview .psl-shelf-header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin:0 0 12px}
+#homeview .psl-shelf-header>small{font-size:11px;color:var(--muted);white-space:nowrap;flex:none}
+#homeview .psl-shelf-name{display:flex;align-items:center;gap:9px;min-width:0;color:var(--text);text-decoration:none}
+#homeview .psl-shelf-name>img,#homeview .psl-shelf-name>span:first-child{width:32px;height:32px;border-radius:50%;object-fit:cover;flex:none;display:grid;place-items:center;background:var(--glow);border:1px solid var(--line-2)}
+#homeview .psl-shelf-name strong{font-weight:800;font-size:15px;overflow-wrap:anywhere}
+#homeview .psl-shelf-arrow{font-size:13px;color:var(--violet);flex:none}
+#homeview .psl-single-shelf,#homeview #albums.psl-album-shelf{
+ display:grid;grid-auto-flow:column;grid-template-columns:none;grid-auto-columns:clamp(142px,43vw,190px);
+ align-items:start;gap:12px;overflow-x:auto;overscroll-behavior-x:contain;scroll-snap-type:x proximity;
+ scrollbar-width:thin;scrollbar-color:var(--line-2) transparent;min-width:0;padding:3px 0 12px;
+}
+#homeview #albums.psl-album-shelf{grid-auto-columns:clamp(150px,45vw,220px);gap:16px}
+#homeview .psl-single-shelf .ps-song-row{
+ min-width:0;display:grid;grid-template-columns:1fr 1fr;gap:3px 6px;padding:8px;
+ border:1px solid var(--line);border-radius:var(--r-md);background:rgba(21,18,30,.7);backdrop-filter:blur(10px);
+ scroll-snap-align:start;
+}
+#homeview .psl-single-shelf .ps-song-row:has(.psl-now){border-color:var(--violet);box-shadow:0 0 20px -10px var(--c1)}
+#homeview .psl-single-shelf .song{grid-column:1/-1;width:100%;padding:0;display:grid;grid-template-columns:minmax(0,1fr) 32px;gap:7px;align-items:center}
+#homeview .psl-single-shelf .song>.cover{grid-column:1/-1;width:100%;height:auto;aspect-ratio:1;border-radius:11px}
+#homeview .psl-single-shelf .song>.info{min-width:0;align-self:start}
+#homeview .psl-single-shelf .song .info strong{font-size:13px;white-space:normal;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;line-height:1.28;min-height:2.56em;overflow:hidden}
+#homeview .psl-single-shelf .song .info small{font-size:11px}
+#homeview .psl-single-shelf .song>span:last-child{width:32px;height:32px;background:rgba(255,255,255,.07)}
+#homeview .psl-single-shelf .song.psl-now>span:last-child{background:#fff}
+#homeview .psl-single-shelf .ps-add-song,#homeview .psl-single-shelf .psl-share{justify-self:end;width:34px;height:34px;margin:0}
+#homeview .psl-single-shelf .ps-add-song{justify-self:start}
+#homeview .psl-album-shelf .tile{scroll-snap-align:start;min-width:0}
+#homeview .psl-album-shelf .tile strong{white-space:normal;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;line-height:1.3}
+#homeview .psl-single-shelf:focus-visible,#homeview .psl-album-shelf:focus-visible{outline:2px solid var(--violet);outline-offset:3px;border-radius:10px}
+@media(min-width:700px){#homeview .psl-single-shelf{grid-auto-columns:180px}}
+@media(min-width:980px){#homeview .psl-single-shelf{grid-auto-columns:190px}}

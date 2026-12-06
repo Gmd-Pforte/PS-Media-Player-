@@ -15,7 +15,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="ps-live.css?v=profile-player-fix-1">
+<link rel="stylesheet" href="ps-live.css?v=artist-shelves-1">
 <link rel="icon" href="ps-icon.svg?v=1" type="image/svg+xml">
 <link rel="apple-touch-icon" href="ps-icon.svg">
 <link rel="manifest" href="manifest.webmanifest">
@@ -108,12 +108,12 @@
 
       <section class="psl-block">
         <div class="ps-section-heading"><div><div class="ps-section-kicker">GANZE GESCHICHTEN</div><h2 id="music">Alben &amp; EPs</h2></div></div>
-        <div id="albums" class="grid"></div>
+        <div id="albums" class="grid psl-album-shelf" tabindex="0" aria-label="Alben und EPs, seitlich scrollen"></div>
       </section>
 
       <section class="psl-block">
         <div class="ps-section-heading"><div><div class="ps-section-kicker">EINZELSTÜCKE</div><h2>Singles</h2></div></div>
-        <div id="songs" class="list"></div>
+        <div id="songs" class="list psl-artist-shelves"></div>
       </section>
     </section>
 
@@ -298,7 +298,7 @@
 
 <script src="cloud.js?v=dropbox-all-1"></script>
 <script src="support-widget.js?v=1"></script>
-<script src="app.js?v=dropbox-all-1"></script>
+<script src="app.js?v=artist-shelves-1"></script>
 <script src="ps-image-editor.js?v=1"></script>
 <script src="ps-preview.js?v=dropbox-all-1"></script>
 <script src="unified.js?v=dropbox-all-1"></script>
